@@ -36,3 +36,4 @@ tmp/
 # Local Arduino Wi-Fi credentials
 firmware/smart_queue/config.h
 smartqueue/config.h
+smartqueue/config.example.h

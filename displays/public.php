@@ -29,8 +29,9 @@
                 <div class="serving-details my-8 text-center">
                     <h2 id="nowServingNumber" class="serving-number">#0000</h2>
                     <p class="text-sm font-semibold text-gray-500 mt-2">
-                        <span id="publicQueueStatus" role="status">Counter 1: Checking status...</span>
+                        <span id="publicQueueStatus" role="status">Checking queue status...</span>
                     </p>
+                    <p id="publicWindowServing" class="text-sm text-gray-600 mt-2" aria-live="polite"></p>
                 </div>
             </div>
 
@@ -84,7 +85,7 @@
                 ? 'Checking queue...' : active ? 'Get A Ticket' : 'Queue Paused';
             document.getElementById('publicQueueStatus').innerText = active === null
                 ? 'Counter 1: Status unavailable — reconnecting...'
-                : active ? 'Counter 1: Active' : 'Counter 1: Paused / Maintenance';
+                : active ? 'Queue: Active' : 'Queue: Paused / Maintenance';
         }
 
         function updateClock() {
@@ -111,6 +112,9 @@
                     ? '#' + String(data.now_serving).padStart(4, '0') 
                     : '----';
 
+                document.getElementById('publicWindowServing').textContent = (data.windows || []).map(window =>
+                    'Window ' + window.counter_id + ': ' + (window.now_serving === null ? 'Available' : '#' + String(window.now_serving).padStart(4, '0'))
+                ).join('  |  ');
                 const irBadge = document.getElementById('irSensorBadge');
                 if (data.ir_status === 'Detected') {
                     irBadge.className = 'badge badge-green';
