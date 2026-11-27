@@ -188,8 +188,6 @@ $titles = ['login' => 'Welcome back', 'register' => 'Create an account', 'verify
         </form>
         <p class="hint">Check your spam folder. Wait 60 seconds between requests.</p>
         <p class="footer"><a href="login.php">Back to sign in</a></p>
-    <?php else: ?>
-        <p class="footer"><?= $page === 'register' ? 'Already have an account? <a href="login.php">Sign in</a>' : 'New here? <a href="register.php">Create an account</a>' ?></p>
     <?php endif; ?>
     <a class="public-link" href="../displays/public.php">Open public queue display</a>
 </main>

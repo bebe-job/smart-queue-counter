@@ -47,14 +47,12 @@ function admin_icon(string $name): string {
             <section class="panel controls-panel" aria-labelledby="controlsHeading">
                 <div>
                     <h2 id="controlsHeading">Counter Controls</h2>
-                    <p class="subtitle">Registrar Office</p>
                 </div>
                 <div class="window-field">
                     <label for="serviceWindow">Select Your Service Window</label>
                     <div class="select-wrap">
-                        <select id="serviceWindow">
-                            <option value="1">Window 1</option>
-                            <option value="2">Window 2</option>
+                        <select id="serviceWindow" disabled>
+                            <option value="">Loading windows...</option>
                         </select>
                         <?= admin_icon('chevron') ?>
                     </div>
@@ -79,33 +77,31 @@ function admin_icon(string $name): string {
                 <p id="actionMessage" class="action-message" role="status" aria-live="polite"></p>
             </section>
             <section class="panel windows-panel" aria-labelledby="windowsHeading">
-                <h2 id="windowsHeading">Service Window Status</h2>
+                <div class="windows-heading">
+                    <h2 id="windowsHeading">Service Window Status</h2>
+                    <button id="addWindowButton" class="add-window-button" type="button" disabled>
+                        <span aria-hidden="true">+</span> Add Window
+                    </button>
+                </div>
                 <div id="windowStatuses" class="window-list" aria-live="polite">
-                    <?php foreach ([1, 2] as $id): ?>
-                    <article class="window-card" data-window="<?= $id ?>">
+                    <p data-loading>Loading service windows...</p>
+                </div>
+                <template id="windowCardTemplate">
+                    <article class="window-card">
                         <div class="window-card-heading">
-                            <h3>Window <?= $id ?></h3>
+                            <h3></h3>
                             <span class="status-badge unknown" data-status>Checking</span>
                         </div>
                         <p data-serving>Serving: ----</p>
                         <p class="your-window" data-owner hidden>Your Window</p>
                     </article>
-                    <?php endforeach; ?>
-                </div>
+                </template>
                 <div class="window-tools">
-                    <details>
-                        <summary>Queue settings</summary>
-                        <div class="queue-settings">
-                            <p id="queueStatusLabel">Checking ticket requests...</p>
-                            <button id="pauseQueueButton" class="text-button" disabled>Checking queue...</button>
-                            <p class="sensor-status">IR presence sensor: <span id="adminIrStatus">Checking...</span></p>
-                        </div>
-                    </details>
                     <div class="account-bar">
                         <span title="<?= auth_escape($signedInUser['email']) ?>"><?= auth_escape($signedInUser['name']) ?></span>
                         <form method="post" action="../auth/logout.php">
                             <input type="hidden" name="csrf" value="<?= auth_escape(auth_csrf()) ?>">
-                            <button class="text-button" type="submit">Sign out</button>
+                            <button class="signout-button" type="submit">Sign out</button>
                         </form>
                     </div>
                 </div>

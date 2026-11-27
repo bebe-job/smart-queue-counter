@@ -4,8 +4,10 @@ const csrfToken = document.querySelector('main').dataset.csrf;
 const windowSelect = document.getElementById('serviceWindow');
 const message = document.getElementById('actionMessage');
 let selectedWindow = 1;
-try { selectedWindow = Number(localStorage.getItem('smartQueueWindow')) === 2 ? 2 : 1; } catch (_) { /* Storage may be disabled. */ }
-windowSelect.value = String(selectedWindow);
+try {
+    const saved = Number(localStorage.getItem('smartQueueWindow'));
+    if (Number.isSafeInteger(saved) && saved > 0) selectedWindow = saved;
+} catch (_) { /* Storage may be disabled. */ }
 let dashboard = null;
 let busy = false;
 let revision = 0;
@@ -20,13 +22,45 @@ function showMessage(text, error = false) {
     message.classList.toggle('error', error);
 }
 
+function rememberWindow(id) {
+    selectedWindow = id;
+    try { localStorage.setItem('smartQueueWindow', String(id)); } catch (_) { /* Selection still works without storage. */ }
+}
+
+function syncWindows() {
+    if (!dashboard) return;
+    const windows = dashboard.windows;
+    if (!windows.some(window => window.counter_id === selectedWindow) && windows.length) {
+        rememberWindow(windows[0].counter_id);
+    }
+    const ids = windows.map(window => String(window.counter_id));
+    if (Array.from(windowSelect.options).map(option => option.value).join(',') !== ids.join(',')) {
+        windowSelect.replaceChildren(...windows.map(window => new Option(`Window ${window.counter_id}`, String(window.counter_id))));
+    }
+    windowSelect.value = String(selectedWindow);
+    const list = document.getElementById('windowStatuses');
+    list.querySelector('[data-loading]')?.remove();
+    list.querySelectorAll('[data-window]').forEach(card => {
+        if (!ids.includes(card.dataset.window)) card.remove();
+    });
+    windows.forEach(window => {
+        if (list.querySelector(`[data-window="${window.counter_id}"]`)) return;
+        const card = document.getElementById('windowCardTemplate').content.firstElementChild.cloneNode(true);
+        card.dataset.window = String(window.counter_id);
+        card.querySelector('h3').textContent = `Window ${window.counter_id}`;
+        list.appendChild(card);
+    });
+}
+
 function render() {
+    syncWindows();
     const current = dashboard?.windows.find(window => window.counter_id === selectedWindow);
     document.getElementById('adminNowServing').textContent = ticket(current?.now_serving);
     document.getElementById('callNextButton').disabled = busy || !current;
     document.getElementById('recallButton').disabled = busy || !current?.now_serving;
     document.getElementById('completeButton').disabled = busy || !current?.now_serving;
-    windowSelect.disabled = busy;
+    windowSelect.disabled = busy || !dashboard?.windows.length;
+    document.getElementById('addWindowButton').disabled = busy || !dashboard;
     document.querySelectorAll('[data-window]').forEach(card => {
         const id = Number(card.dataset.window);
         const window = dashboard?.windows.find(window => window.counter_id === id);
@@ -36,13 +70,6 @@ function render() {
         card.querySelector('[data-serving]').textContent = 'Serving: ' + ticket(window?.now_serving);
         card.querySelector('[data-owner]').hidden = id !== selectedWindow;
     });
-    const pause = document.getElementById('pauseQueueButton');
-    pause.disabled = busy || !dashboard;
-    pause.textContent = dashboard ? (dashboard.is_active ? 'Pause ticket requests' : 'Resume ticket requests') : 'Queue unavailable';
-    document.getElementById('queueStatusLabel').textContent = dashboard
-        ? (dashboard.is_active ? 'Accepting customers at both windows.' : 'Ticket requests paused. Waiting customers can still be served.')
-        : 'Unable to connect to the queue.';
-    document.getElementById('adminIrStatus').textContent = dashboard?.ir_status || 'Unavailable';
     document.getElementById('totalServed').textContent = dashboard?.total_served_today ?? '—';
     document.getElementById('adminQueueLength').textContent = dashboard?.next_in_line.length ?? '—';
     const seconds = dashboard?.average_wait_seconds;
@@ -82,7 +109,6 @@ async function performAction(action) {
     busy = true;
     ++revision;
     const counterId = selectedWindow;
-    const wasActive = dashboard.is_active;
     render();
     showMessage('Saving...');
     try {
@@ -90,7 +116,6 @@ async function performAction(action) {
         fields.append('action', action);
         fields.append('counter_id', String(counterId));
         fields.append('csrf', csrfToken);
-        if (action === 'set_queue_status') fields.append('is_active', wasActive ? '0' : '1');
         const response = await fetch('../api/api.php', { method: 'POST', body: fields });
         const result = await response.json();
         if (response.status === 401) {
@@ -100,6 +125,7 @@ async function performAction(action) {
         if (!response.ok || !['success', 'empty'].includes(result.status)) {
             throw new Error(result.message || 'Unable to update the queue.');
         }
+        if (action === 'add_window') rememberWindow(result.counter_id);
         if (fetching) await fetching;
         await fetchAdminData();
         if (!dashboard) return;
@@ -107,7 +133,7 @@ async function performAction(action) {
         else if (action === 'call_next') showMessage(`${ticket(result.serving_number)} called to Window ${counterId}.`);
         else if (action === 'recall_current') showMessage(`${ticket(result.serving_number)} recalled to Window ${counterId}.`);
         else if (action === 'complete_service') showMessage(`Service completed at Window ${counterId}.`);
-        else showMessage(result.is_active ? 'Ticket requests resumed.' : 'Ticket requests paused.');
+        else if (action === 'add_window') showMessage(`Window ${result.counter_id} added and selected.`);
     } catch (error) {
         if (fetching) await fetching;
         await fetchAdminData();
@@ -119,15 +145,14 @@ async function performAction(action) {
 }
 
 windowSelect.addEventListener('change', () => {
-    selectedWindow = Number(windowSelect.value);
-    try { localStorage.setItem('smartQueueWindow', String(selectedWindow)); } catch (_) { /* Selection still works without storage. */ }
+    rememberWindow(Number(windowSelect.value));
     showMessage('');
     render();
 });
 document.getElementById('callNextButton').addEventListener('click', () => performAction('call_next'));
 document.getElementById('recallButton').addEventListener('click', () => performAction('recall_current'));
 document.getElementById('completeButton').addEventListener('click', () => performAction('complete_service'));
-document.getElementById('pauseQueueButton').addEventListener('click', () => performAction('set_queue_status'));
+document.getElementById('addWindowButton').addEventListener('click', () => performAction('add_window'));
 
 function updateClock() {
     const now = new Date();

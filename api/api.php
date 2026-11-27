@@ -2,7 +2,7 @@
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
-if (in_array($action, ['call_next', 'recall_current', 'complete_service', 'set_queue_status'], true)) {
+if (in_array($action, ['call_next', 'recall_current', 'complete_service', 'set_queue_status', 'add_window'], true)) {
     require_once __DIR__ . '/../config/auth.php';
     auth_require_api();
 } else {
@@ -24,13 +24,13 @@ function require_post(): void {
 
 function window_id(): int {
     $value = $_POST['counter_id'] ?? $_GET['counter_id'] ?? '1';
-    if (!in_array((string) $value, ['1', '2'], true)) {
-        respond(['status' => 'error', 'message' => 'Select Window 1 or Window 2.'], 400);
+    if (!is_string($value) || !ctype_digit($value) || (int) $value < 1 || (float) $value > 2147483647) {
+        respond(['status' => 'error', 'message' => 'Select a valid service window.'], 400);
     }
     return (int) $value;
 }
 
-// All queue changes share this lock, including ticket creation and both windows.
+// All queue changes share this lock, including ticket creation and window creation.
 function lock_queue(mysqli $conn): array {
     $conn->begin_transaction();
     $counter = $conn->query('SELECT * FROM counter_status WHERE counter_id = 1 FOR UPDATE')->fetch_assoc();
@@ -41,6 +41,19 @@ function lock_queue(mysqli $conn): array {
 try {
     $conn = new mysqli('localhost', 'root', '', 'smart_queue_db');
     $conn->set_charset('utf8mb4');
+    if ($action === 'add_window') {
+        require_post();
+        $global = lock_queue($conn);
+        $last = $conn->query('SELECT MAX(counter_id) AS last_id FROM counter_status')->fetch_assoc();
+        $window = (int) $last['last_id'] + 1;
+        $active = (int) $global['is_active'];
+        $stmt = $conn->prepare('INSERT INTO counter_status (counter_id, current_queue_number, is_active) VALUES (?, 0, ?)');
+        $stmt->bind_param('ii', $window, $active);
+        $stmt->execute();
+        $conn->commit();
+        respond(['status' => 'success', 'counter_id' => $window], 201);
+    }
+
     if ($action === 'new_ticket') {
         require_post();
         $global = lock_queue($conn);
@@ -65,7 +78,7 @@ try {
         }
         lock_queue($conn);
         $active = (int) $active;
-        // This is the shared ticket intake switch for both service windows.
+        // This is the shared ticket intake switch for all service windows.
         $stmt = $conn->prepare('UPDATE counter_status SET is_active = ?');
         $stmt->bind_param('i', $active);
         $stmt->execute();
@@ -81,7 +94,8 @@ try {
         $stmt->bind_param('i', $window);
         $stmt->execute();
         if (!$stmt->get_result()->fetch_assoc()) {
-            throw new RuntimeException('Window setup is missing. Import database/service-windows.sql.');
+            $conn->rollback();
+            respond(['status' => 'error', 'message' => 'Window is unavailable. Refresh and select an existing window.'], 404);
         }
         $stmt = $conn->prepare("SELECT id, queue_number FROM queues WHERE status = 'Serving' AND counter_number = ? ORDER BY id DESC LIMIT 1 FOR UPDATE");
         $stmt->bind_param('i', $window);
@@ -137,7 +151,7 @@ try {
     if ($action === 'get_dashboard_data') {
         // One consistent snapshot prevents contradictory window and queue statuses.
         $conn->begin_transaction(MYSQLI_TRANS_START_READ_ONLY);
-        $counters = $conn->query('SELECT counter_id FROM counter_status WHERE counter_id IN (1, 2) ORDER BY counter_id');
+        $counters = $conn->query('SELECT counter_id FROM counter_status ORDER BY counter_id');
         $windows = [];
         while ($counter = $counters->fetch_assoc()) {
             $windows[(int) $counter['counter_id']] = ['counter_id' => (int) $counter['counter_id'], 'now_serving' => null];
@@ -178,7 +192,14 @@ try {
     }
     respond(['status' => 'error', 'message' => 'Unknown or missing action.'], 400);
 } catch (Throwable $error) {
-    if (isset($conn)) $conn->rollback();
+    if (isset($conn)) {
+        try {
+            $conn->rollback();
+        } catch (Throwable $rollbackError) {
+            // A lost connection cannot roll back; still return the JSON error below.
+            error_log('Smart Queue rollback: ' . $rollbackError->getMessage());
+        }
+    }
     error_log('Smart Queue API: ' . $error->getMessage());
     respond(['status' => 'error', 'message' => 'Queue service unavailable. Check the database connection and import database/service-windows.sql.'], 503);
 }
