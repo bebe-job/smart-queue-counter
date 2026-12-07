@@ -55,6 +55,9 @@ button:focus-visible, select:focus-visible { outline: 3px solid #007cb5; outline
 .status-badge.occupied { background: #f3bfc2; }
 .status-badge.unknown { color: #505050; background: #eaeaea; }
 .your-window { color: #555; }
+.window-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.remove-window-button { margin-left: auto; min-height: 36px; padding: 6px 12px; border: 1px solid #f0c8c5; border-radius: 18px; background: #fff5f4; color: #b42318; font-size: 14px; }
+.remove-window-button:hover:not(:disabled) { background: #fee4e2; border-color: #e5a39e; }
 [hidden] { display: none !important; }
 .window-tools { margin-top: auto; padding-top: 16px; color: #646464; font-size: 14px; }
 .account-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; border-top: 1px solid #eee; padding-top: 14px; }

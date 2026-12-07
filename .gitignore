@@ -32,6 +32,8 @@ desktop.ini
 uploads/
 cache/
 tmp/
+.arduino-build/
+.arduino-build/
 
 # Local Arduino Wi-Fi credentials
 firmware/smart_queue/config.h

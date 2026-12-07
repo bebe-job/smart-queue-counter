@@ -83,10 +83,10 @@ async function fetchDashboardData() {
 
 function updateClock() {
     const now = new Date();
-    const date = now.toLocaleDateString('en-US', { timeZone: 'Asia/Bangkok', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    const date = now.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
     const clock = document.getElementById('liveClock');
     clock.dateTime = now.toISOString();
-    clock.textContent = date + ' ~ ' + now.toLocaleTimeString('en-US', { timeZone: 'Asia/Bangkok', hour12: true });
+    clock.textContent = date + ' ~ ' + now.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour12: true });
 }
 
 updateClock();

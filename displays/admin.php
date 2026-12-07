@@ -20,8 +20,8 @@ function admin_icon(string $name): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Smart Queue Counter - Admin Panel</title>
-    <link rel="stylesheet" href="../assets/styles/admin.css">
-    <script src="../assets/scripts/admin.js" defer></script>
+    <link rel="stylesheet" href="../assets/styles/admin.css?v=<?= filemtime(__DIR__ . '/../assets/styles/admin.css') ?>">
+    <script src="../assets/scripts/admin.js?v=<?= filemtime(__DIR__ . '/../assets/scripts/admin.js') ?>" defer></script>
 </head>
 <body>
     <header class="topbar">
@@ -93,7 +93,10 @@ function admin_icon(string $name): string {
                             <span class="status-badge unknown" data-status>Checking</span>
                         </div>
                         <p data-serving>Serving: ----</p>
-                        <p class="your-window" data-owner hidden>Your Window</p>
+                        <div class="window-card-footer">
+                            <p class="your-window" data-owner hidden>Your Window</p>
+                            <button class="remove-window-button" type="button" data-remove disabled>Remove</button>
+                        </div>
                     </article>
                 </template>
                 <div class="window-tools">

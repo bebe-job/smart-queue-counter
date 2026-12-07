@@ -48,6 +48,9 @@ function syncWindows() {
         const card = document.getElementById('windowCardTemplate').content.firstElementChild.cloneNode(true);
         card.dataset.window = String(window.counter_id);
         card.querySelector('h3').textContent = `Window ${window.counter_id}`;
+        card.querySelector('[data-remove]').addEventListener('click', () => {
+            performAction('remove_window', window.counter_id);
+        });
         list.appendChild(card);
     });
 }
@@ -69,6 +72,12 @@ function render() {
         status.className = 'status-badge ' + (!window ? 'unknown' : window.now_serving ? 'occupied' : 'available');
         card.querySelector('[data-serving]').textContent = 'Serving: ' + ticket(window?.now_serving);
         card.querySelector('[data-owner]').hidden = id !== selectedWindow;
+        const removeButton = card.querySelector('[data-remove]');
+        removeButton.disabled = busy || !window || id === 1 || Boolean(window.now_serving);
+        removeButton.setAttribute('aria-label', `Remove Window ${id}`);
+        removeButton.title = id === 1 ? 'Window 1 is required for the shared queue.'
+            : window?.now_serving ? 'Complete the current service before removing this window.'
+            : `Remove Window ${id}`;
     });
     document.getElementById('totalServed').textContent = dashboard?.total_served_today ?? '—';
     document.getElementById('adminQueueLength').textContent = dashboard?.next_in_line.length ?? '—';
@@ -104,11 +113,15 @@ async function loadDashboard() {
     }
 }
 
-async function performAction(action) {
+async function performAction(action, counterId = selectedWindow) {
     if (busy || !dashboard) return;
+    if (action === 'remove_window') {
+        const target = dashboard.windows.find(window => window.counter_id === counterId);
+        if (!target || counterId === 1 || target.now_serving) return;
+        if (!window.confirm(`Remove Window ${counterId}? Previous ticket records will be kept.`)) return;
+    }
     busy = true;
     ++revision;
-    const counterId = selectedWindow;
     render();
     showMessage('Saving...');
     try {
@@ -134,6 +147,7 @@ async function performAction(action) {
         else if (action === 'recall_current') showMessage(`${ticket(result.serving_number)} recalled to Window ${counterId}.`);
         else if (action === 'complete_service') showMessage(`Service completed at Window ${counterId}.`);
         else if (action === 'add_window') showMessage(`Window ${result.counter_id} added and selected.`);
+        else if (action === 'remove_window') showMessage(`Window ${counterId} removed.`);
     } catch (error) {
         if (fetching) await fetching;
         await fetchAdminData();
@@ -156,10 +170,10 @@ document.getElementById('addWindowButton').addEventListener('click', () => perfo
 
 function updateClock() {
     const now = new Date();
-    const date = now.toLocaleDateString('en-US', { timeZone: 'Asia/Bangkok', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    const date = now.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
     const clock = document.getElementById('liveClock');
     clock.dateTime = now.toISOString();
-    clock.textContent = date + ' ~ ' + now.toLocaleTimeString('en-US', { timeZone: 'Asia/Bangkok', hour12: true });
+    clock.textContent = date + ' ~ ' + now.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour12: true });
 }
 updateClock();
 setInterval(updateClock, 1000);

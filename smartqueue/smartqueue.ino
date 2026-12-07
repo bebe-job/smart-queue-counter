@@ -5,11 +5,13 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <map>
 #include "config.h"
 
 constexpr unsigned long DEBOUNCE_MS = 50;
 constexpr unsigned long RECONNECT_MS = 10000;
-constexpr unsigned long PORTAL_TIMEOUT_SEC = 180;
+constexpr unsigned long PORTAL_TIMEOUT_SEC = 0;
+constexpr unsigned long DEVICE_POLL_MS = 1000;
 
 WiFiManager wm;
 Preferences preferences;
@@ -22,6 +24,9 @@ unsigned long lastChangeTime = 0;
 unsigned long lastReconnectTime = 0;
 bool readyForPress = false;
 bool wasConnected = false;
+unsigned long lastDevicePoll = 0;
+std::map<unsigned long, unsigned long> lastCallEventIds;
+bool deviceStateInitialized = false;
 
 void beep(unsigned int count) {
   if (!BUZZER_ENABLED) return;
@@ -35,6 +40,63 @@ void beep(unsigned int count) {
     digitalWrite(BUZZER_PIN, off);
     if (i + 1 < count) delay(150);
   }
+}
+
+void pollAdminCalls() {
+  WiFiClient client;
+  HTTPClient http;
+  String url = String(apiUrl);
+  url += url.indexOf('?') >= 0 ? '&' : '?';
+  url += "action=get_device_states";
+
+  http.setConnectTimeout(1000);
+  http.setTimeout(1500);
+  if (!http.begin(client, url)) return;
+
+  const int code = http.GET();
+  const String body = code > 0 ? http.getString() : String();
+  http.end();
+
+  JsonDocument response;
+  if (code != 200 || deserializeJson(response, body) ||
+      response["status"] != "success" ||
+      !response["windows"].is<JsonArray>()) {
+    return;
+  }
+
+  // Validate the full snapshot before changing any saved event sequence.
+  std::map<unsigned long, unsigned long> currentEventIds;
+  for (JsonObject window : response["windows"].as<JsonArray>()) {
+    if (!window["counter_id"].is<unsigned long>() ||
+        window["counter_id"].as<unsigned long>() == 0 ||
+        !window["call_event_id"].is<unsigned long>() ||
+        !window["now_serving"].is<unsigned long>()) return;
+    const unsigned long id = window["counter_id"].as<unsigned long>();
+    if (currentEventIds.count(id)) return;
+    currentEventIds[id] = window["call_event_id"].as<unsigned long>();
+  }
+
+  // Establish a baseline at startup so an old call does not sound again.
+  if (!deviceStateInitialized) {
+    lastCallEventIds.swap(currentEventIds);
+    deviceStateInitialized = true;
+    Serial.println("Listening for admin calls at all service windows.");
+    return;
+  }
+
+  for (JsonObject window : response["windows"].as<JsonArray>()) {
+    const unsigned long id = window["counter_id"].as<unsigned long>();
+    const unsigned long serving = window["now_serving"].as<unsigned long>();
+    const auto previous = lastCallEventIds.find(id);
+    // A newly added window starts at sequence zero; its first call must sound.
+    const unsigned long previousEvent = previous == lastCallEventIds.end() ? 0 : previous->second;
+    if (currentEventIds.at(id) > previousEvent && serving > 0) {
+      Serial.printf("Admin call: queue %03lu at Window %lu.\n", serving, id);
+      beep(2);
+    }
+  }
+  // Forget removed windows and accept sequence resets without replaying calls.
+  lastCallEventIds.swap(currentEventIds);
 }
 
 void requestTicket() {
@@ -150,7 +212,7 @@ String savedUrl = API_URL;
 
   Serial.println("Starting Smart Queue WiFiManager...");
 
-  bool connected = wm.autoConnect(
+  bool connected = wm.startConfigPortal(
     WIFI_AP_NAME,
     WIFI_AP_PASSWORD
   );
@@ -180,6 +242,8 @@ String savedUrl = API_URL;
 
   wasConnected = WiFi.status() == WL_CONNECTED;
   lastReconnectTime = millis();
+  if (wasConnected) pollAdminCalls();
+  lastDevicePoll = millis();
 
   // Require a fresh release before ticket creation
   readyForPress = false;
@@ -230,6 +294,15 @@ void loop() {
       lastReading = digitalRead(BUTTON_PIN);
       lastChangeTime = millis();
     }
+  }
+
+  // Let a held/settling button finish before making a blocking HTTP poll.
+  if (connected && reading == LOW && readyForPress &&
+      millis() - lastDevicePoll >= DEVICE_POLL_MS) {
+    pollAdminCalls();
+    lastDevicePoll = millis();
+    lastReading = digitalRead(BUTTON_PIN);
+    lastChangeTime = millis();
   }
 
   delay(1);

@@ -26,17 +26,22 @@ The older `firmware/` sketches are not used by this guide.
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 2. In Boards Manager, install **esp32 by Espressif Systems**.
 3. For the ESP32-WROOM-32 board used here, select **ESP32 Dev Module**.
-4. In Library Manager, install **ArduinoJson 7 by Benoit Blanchon**.
+4. In Library Manager, install **ArduinoJson 7 by Benoit Blanchon** and
+   **WiFiManager by tzapu**.
    WiFi and HTTPClient are included with the ESP32 board package.
-5. Open `smartqueue.ino`. Edit the `config.h` tab. If missing, copy
-   `config.example.h` to `config.h` first:
-   - `WIFI_SSID`: your 2.4 GHz network name.
-   - `WIFI_PASSWORD`: its password.
+5. Open `smartqueue.ino`. Edit the `config.h` tab:
+   - `WIFI_AP_NAME` / `WIFI_AP_PASSWORD`: ESP32 setup network credentials.
    - `API_URL`: full URL using the XAMPP computer's LAN IPv4, never `localhost`.
+   The buzzer monitors all service windows automatically; no window ID setting
+   is needed when switching windows in admin or adding a new window.
 6. Connect the ESP32 using a USB data cable, select its port, then Verify / Upload.
    If upload remains at Connecting, hold BOOT until writing begins, then release.
 7. Open Serial Monitor at **115200 baud**. Press EN/reset if needed to see startup.
-   Wait for `Wi-Fi connected` before pressing the button.
+   Connect the laptop to the setup network and open `http://192.168.4.1`.
+   Configure the ESP32's 2.4 GHz Wi-Fi and backend API URL, save, then reconnect
+   the laptop to the network hosting the website. The current sketch opens the
+   setup portal at every restart. Wait for `Wi-Fi connected` and
+   `Listening for admin calls at all service windows.` before testing admin calls.
 
 ## 3. Wiring (disconnect USB first)
 
@@ -60,15 +65,30 @@ compatibility; set `BUZZER_ACTIVE_LOW` for its trigger polarity. A module requir
 
 - Press and release: Serial Monitor prints the server's saved number; the public
   waiting list updates within about two seconds. One beep if enabled.
-- Call Next Customer in admin: the website serves the next waiting ticket.
-  The ESP32 buzzer acknowledges button requests only, not Call Next.
-- Pause tickets in admin, then press: no ticket added; two beeps if enabled.
+- Call Next Customer in any window: the website serves the next
+  waiting ticket and the ESP32 gives two beeps. Recall Current Customer gives
+  two beeps again, even though the ticket number stays the same. No waiting
+  customer / no current customer does not create a call event or beep.
+- Complete Service and changing the selected window do not sound this device.
+- Switch from Window 1 to Window 2 and call or recall: both windows sound the
+  same buzzer. Newly added windows are detected automatically. Each window has
+  its own event sequence, so switching between them does not replay old calls.
+- The first successful device-state read establishes a silent baseline; old
+  calls do not beep on startup. Later reads check for a new call approximately
+  every second while the button is released. Multiple calls at the same window
+  between reads are combined into one notification for its latest state. Calls
+  at different windows give one notification per changed window. After a Wi-Fi outage,
+  a newer call sounds once if that window is still serving a customer.
+- If queue issuance is paused through the API, pressing adds no ticket and
+  gives two beeps if enabled. The current admin dashboard has no pause control.
 - Disconnect Wi-Fi, then press: no request queued; three beeps if enabled.
   The ESP32 attempts to reconnect every ten seconds.
 - For an unconfirmed request, check the waiting list before pressing again: a
   ticket may have been saved even if its response was lost. Requests are never
-  automatically retried. HTTP and beeps are synchronous; presses during them can
-  be missed. Wait for feedback, then release for 50ms before pressing again.
+  automatically retried. Ticket requests, admin polling, and beeps are synchronous;
+  presses entirely during them can be missed. Wait for feedback, then release
+  for 50ms before pressing again. Admin notifications can be delayed by requests
+  or by holding the button.
 
 Queue numbers come from MySQL and survive ESP32 restarts. No IR sensor data is
 sent. The web button WIRED badge is static, not proof of connectivity.

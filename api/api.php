@@ -2,7 +2,7 @@
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 $action = $_POST['action'] ?? $_GET['action'] ?? '';
-if (in_array($action, ['call_next', 'recall_current', 'complete_service', 'set_queue_status', 'add_window'], true)) {
+if (in_array($action, ['call_next', 'recall_current', 'complete_service', 'set_queue_status', 'add_window', 'remove_window'], true)) {
     require_once __DIR__ . '/../config/auth.php';
     auth_require_api();
 } else {
@@ -52,6 +52,36 @@ try {
         $stmt->execute();
         $conn->commit();
         respond(['status' => 'success', 'counter_id' => $window], 201);
+    }
+
+    if ($action === 'remove_window') {
+        require_post();
+        $window = window_id();
+        if ($window === 1) {
+            respond(['status' => 'error', 'message' => 'Window 1 is required for the shared queue and cannot be removed.'], 409);
+        }
+        lock_queue($conn);
+        $stmt = $conn->prepare('SELECT current_queue_number FROM counter_status WHERE counter_id = ? FOR UPDATE');
+        $stmt->bind_param('i', $window);
+        $stmt->execute();
+        $counter = $stmt->get_result()->fetch_assoc();
+        if (!$counter) {
+            $conn->rollback();
+            respond(['status' => 'error', 'message' => 'This window has already been removed.'], 404);
+        }
+        $stmt = $conn->prepare("SELECT id FROM queues WHERE status = 'Serving' AND counter_number = ? LIMIT 1 FOR UPDATE");
+        $stmt->bind_param('i', $window);
+        $stmt->execute();
+        $serving = $stmt->get_result()->fetch_assoc();
+        if ((int) $counter['current_queue_number'] !== 0 || $serving) {
+            $conn->rollback();
+            respond(['status' => 'error', 'message' => 'Complete the current service before removing this window.'], 409);
+        }
+        $stmt = $conn->prepare('DELETE FROM counter_status WHERE counter_id = ?');
+        $stmt->bind_param('i', $window);
+        $stmt->execute();
+        $conn->commit();
+        respond(['status' => 'success', 'counter_id' => $window]);
     }
 
     if ($action === 'new_ticket') {
@@ -179,6 +209,32 @@ try {
             'total_served_today' => (int) ($stats['total_served_today'] ?? 0),
             'average_wait_seconds' => $stats['average_wait_seconds'] === null ? null : max(0, (int) round($stats['average_wait_seconds'])),
         ]);
+    }
+
+    if ($action === 'get_device_states') {
+        $result = $conn->query('SELECT counter_id, current_queue_number, call_event_id FROM counter_status ORDER BY counter_id');
+        $windows = [];
+        while ($counter = $result->fetch_assoc()) {
+            $windows[] = [
+                'counter_id' => (int) $counter['counter_id'],
+                'now_serving' => (int) $counter['current_queue_number'],
+                'call_event_id' => (int) $counter['call_event_id'],
+            ];
+        }
+        respond(['status' => 'success', 'windows' => $windows]);
+    }
+
+    if ($action === 'get_device_states') {
+        $result = $conn->query('SELECT counter_id, current_queue_number, call_event_id FROM counter_status ORDER BY counter_id');
+        $windows = [];
+        while ($counter = $result->fetch_assoc()) {
+            $windows[] = [
+                'counter_id' => (int) $counter['counter_id'],
+                'now_serving' => (int) $counter['current_queue_number'],
+                'call_event_id' => (int) $counter['call_event_id'],
+            ];
+        }
+        respond(['status' => 'success', 'windows' => $windows]);
     }
 
     if ($action === 'get_device_state') {
